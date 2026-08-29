@@ -1,0 +1,45 @@
+name: Enterprise API Performance Pipeline
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch: # Allows manual triggering from the GitHub UI
+
+jobs:
+  performance-test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: Setup Java
+      uses: actions/setup-java@v3
+      with:
+        distribution: 'temurin'
+        java-version: '17'
+
+    - name: Install Apache JMeter 5.5
+      run: |
+        wget https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.5.tgz
+        tar -xzf apache-jmeter-5.5.tgz
+        
+    - name: Execute Headless Load Test
+      run: |
+        ./apache-jmeter-5.5/bin/jmeter -n -t jmeter/aid-card-performance-suite.jmx -l jmeter/results.jtl -e -o jmeter/html-report -Jthreads=2 -Jiterations=1
+        
+    - name: Enforce Quality Gates (Fail on Errors)
+      run: |
+        ERROR_COUNT=$(grep -c ',false,' jmeter/results.jtl || true)
+        if [ "$ERROR_COUNT" -gt 0 ]; then
+          echo "Performance Gate Failed: $ERROR_COUNT errors detected in test execution."
+          exit 1
+        else
+          echo "Performance Gate Passed: 0 errors detected."
+        fi
+
+    - name: Archive HTML Performance Report
+      uses: actions/upload-artifact@v3
+      with:
+        name: JMeter-HTML-Report
+        path: jmeter/html-report/
